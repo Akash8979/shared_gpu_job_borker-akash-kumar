@@ -56,9 +56,12 @@ python3 -m venv .venv
 .venv/bin/python scripts/run_retrieval_eval.py  # -> reports/retrieval_evaluation.json
 ```
 
-`sentence-transformers` is optional.
-- Its first use downloads `all-MiniLM-L6-v2`, about 90 MB. After that it works offline; set `HF_HUB_OFFLINE=1` to avoid checks against the model hub.
-- If the library or the model is missing, retrieval logs a warning and falls back to TF-IDF only. The tests never need it.
+Semantic embeddings are an optional extra, kept out of `requirements.txt` so a clean install and test run stays fast:
+```bash
+.venv/bin/pip install -r requirements-embeddings.txt
+```
+- It installs `sentence-transformers` (and torch). Its first use downloads `all-MiniLM-L6-v2`, about 90 MB. After that it works offline; set `HF_HUB_OFFLINE=1` to avoid checks against the model hub.
+- Without it, retrieval logs a warning and uses char n-gram TF-IDF only: P@3 0.926, P@5 0.878, against 0.963 / 0.956 for the configured hybrid. The tests never need it.
 
 Configuration lives in [app/settings.py](app/settings.py) as plain constants. Each one is read from its `BROKER_<NAME>` environment variable at startup; see [.env.example](.env.example).
 

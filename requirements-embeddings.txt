@@ -1,0 +1,5 @@
+# Optional: semantic retrieval for the configured hybrid (char n-grams 0.75 + embeddings 0.25).
+# Pulls in torch, and the first use downloads all-MiniLM-L6-v2 (about 90 MB).
+# Without it, retrieval logs a warning and uses char n-gram TF-IDF only. The tests never need it.
+-r requirements.txt
+sentence-transformers>=3.0
