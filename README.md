@@ -29,11 +29,13 @@ Everything runs locally. There are no cloud calls, no API keys and no `sleep`.
 11. [Restart recovery](#restart-recovery)
 12. [RAG retrieval](#rag-retrieval)
 13. [Trace replay results and policy comparison](#trace-replay-results)
-14. [API reference](#api-reference)
-15. [Testing](#testing)
-16. [Assumptions and trade-offs](#assumptions-and-trade-offs)
-17. [Known limitations and future work](#known-limitations-and-future-work)
-18. [AI tools used](#ai-tools-used)
+14. [What the people around the service asked for](#what-the-people-around-the-service-asked-for)
+15. [API reference](#api-reference)
+16. [Testing](#testing)
+17. [Assumptions and trade-offs](#assumptions-and-trade-offs)
+18. [Known limitations and future work](#known-limitations-and-future-work)
+19. [Time and scope](#time-and-scope)
+20. [AI tools used](#ai-tools-used)
 
 ---
 
@@ -313,7 +315,7 @@ All state lives in SQLite: jobs, nodes, provider nodes with their pending transi
 - Billing continues from the original `launched_at`.
 - **Nothing is relaunched at startup.** The first scheduling pass sees the PROVISIONING and READY nodes and their open allocations, so no duplicate jobs or nodes appear.
 
-Tested in [tests/test_restart.py](tests/test_restart.py), which disposes the engine and rebuilds on the same file. The API was also checked manually: start uvicorn, submit, advance, kill, restart, and the status matched.
+Tested in [tests/test_restart.py](tests/test_restart.py), which disposes the engine and rebuilds on the same file. The API was also checked manually: start uvicorn, submit, advance, kill, restart, and the job, queue and nodes matched.
 
 ---
 
@@ -421,6 +423,8 @@ Jobs: 494 rows → 492 valid → **479 jobs** after the 13 duplicates were colla
 | P90 wait | 67.68 | 67.68 |
 | P95 wait | 76.70 | 75.77 |
 | Max wait | 92.03 | 91.03 |
+| Jobs started within 10 minutes | 66.4% | 66.4% |
+| Jobs that shared a node with another team | 143 (29.9%) | 143 (29.9%) |
 
 Per-team waits in minutes (P50 / P95):
 
@@ -454,6 +458,33 @@ Team round-robin, same trace and seed.
 | never (pure cheapest-fit) | $2,721.09 | $651.08 | 75.3% | 28.93 | 102.30 | 115.62 | 131.89 |
 
 The default is a middle setting: it cuts P95 wait by 34% for 3.4% more cost. If waiting is more expensive than GPUs, set `BROKER_NODE_SLOT_SCARCITY_FRACTION=0.5`. `scripts/run_replay.py` regenerates this table.
+
+---
+
+## What the people around the service asked for
+
+These are opinions, not requirements, and they pull against each other. The numbers are from the team round-robin replay (`reports/replay_results.json`).
+
+**ML engineers: "My job should start within 10 minutes. I don't care about your cost."** High weight on the goal, low weight on "don't care about cost".
+- 66.4% of jobs started within 10 minutes. By team: forecast 93.8%, nlp 93.8%, speech 89.3%, platform 87.5%, vision 43.9%.
+- A new node takes 4 to 8 minutes to boot, so a job that needs a new node can only just make 10 minutes. Keeping warm spare nodes would make it, but that is exactly the idle cost Finance complains about.
+- The misses are almost all vision's own burst of 158 one-GPU jobs in about 5 minutes, against a hard limit of 10 nodes. No queue order can create capacity the provider caps. Round-robin makes sure that burst delays vision, not everyone else.
+- The node-slot scarcity setting is the dial between the two: at 50% it cuts P95 wait from 76.7 to 64.1 minutes for 7% more cost ([table](#node-slot-scarcity-sensitivity)).
+
+**Finance: "The bill doubled and about a third was idle time. Who is accountable?"** High weight: it is requirement 6.
+- Idle time is visible, not hidden: in the replay it is $715.92 of $2,812.51 (25.5%), reported as its own "unallocated" line on `GET /costs`.
+- Teams pay for the GPUs they hold while their jobs run. Idle time is not spread over teams, because no team caused it: it comes from the platform's choices (the idle timeout, the 10-minute minimum, boot time, node sizes). So the platform owner is accountable for the unallocated line, and the levers are platform settings.
+- The idle reaper bounds it: an empty node lives at most 10 minutes past its last job.
+
+**Security: "One team's data must never sit on a machine at the same time as another team's job."** Medium weight: a real concern, but stated as an opinion, and the exercise says jobs may share a node.
+- Not enforced. In the replay, 143 of 479 jobs (29.9%) ran at the same time as another team's job on the same node.
+- Enforcing it means a team can only use a node's free GPUs if no other team is on it. With 5 teams and a 10-node limit this would leave more GPUs idle and lengthen waits, which works against both points above. I have not measured that cost.
+- If Security makes it a requirement, the change is in one place: Best Fit placement in `scheduler.py` skips nodes holding another team's open allocation, and launches size for one team only. The replay would then show the cost.
+
+**Platform team (small): "We cannot be paged for this every week."** High weight: an unattended service is a design goal.
+- Provider failures recover on their own: a failed launch keeps the job queued and launches a replacement, and capacity bursts use bounded exponential backoff, so there are no retry storms.
+- Restarts lose nothing and relaunch nothing ([restart recovery](#restart-recovery)).
+- Nothing is built for alerting. A sensible next step is alerts on two signals only: oldest queued job above a threshold, and unallocated cost share above a threshold.
 
 ---
 
@@ -538,7 +569,25 @@ curl -s -X POST localhost:8000/retrieval/search -H 'Content-Type: application/js
   - Next steps: a cross-encoder reranker, indexing past resolutions as a second field, and an optional local LLM that rewords the grounded answer while being required to cite the same IDs.
 - **Replay** runs synchronously inside the request, about 8 seconds for both policies. A background task with polling would be better for larger traces.
 
-All required features are implemented and tested. The items above are deliberate scope limits, not unfinished requirements.
+---
+
+## Time and scope
+
+- **Started:** 2026-12-05, about 23:00 (when the project folder was created). **Finished:** TODO: fill in.
+- **Hours worked, including time with AI tools:** TODO: fill in. This is well over the 3-hour cap.
+- **Git history:** development started without version control, so the first commit imports the project as it stood then. Every commit after it is a real, separate step.
+
+**Built for the 3-hour scope:** requirements 1–4 and 7, the cost report (6), retrieval with P@3 and P@5, and the trace replay with an analysis.
+
+**Built past the cap:** the policy comparison (8) with its sensitivity table, interruptible nodes, semantic embeddings in the hybrid retriever, and the offline grounded answer evaluation.
+
+**Cut or not built:**
+- Team isolation on nodes (see [Security](#what-the-people-around-the-service-asked-for)).
+- Preemption by high-priority jobs.
+- Automatic requeue of jobs lost to interruptible reclamation.
+- Usage-based fair share.
+- Alerting.
+- Endpoints beyond what the exercise asks for. An earlier version also had list jobs, get node, status, health, replay, evaluate and a grounded answer endpoint. They were removed to keep the API to the exercise's list; replay and evaluation run as scripts.
 
 ---
 
