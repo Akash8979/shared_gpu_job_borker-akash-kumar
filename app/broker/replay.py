@@ -10,6 +10,8 @@ HOW 01a_trace.csv IS READ
       so they still contribute queue wait, GPU time and cost.
 
 Wait percentiles use the nearest-rank method: the value at rank ceil(p/100 * n) of the sorted waits.
+started_within_10_minutes answers the ML engineers' ask; jobs_sharing_a_node_with_another_team
+measures how often the Security team's isolation wish is not met.
 """
 
 from __future__ import annotations
@@ -24,11 +26,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app import settings
 from app.broker.broker import Broker
 from app.broker.events import JOB_SUBMIT
-from app.broker.tables import JobStatus
+from app.broker.tables import Allocation, JobStatus
 from app.database import create_database_engine, create_session_factory
 from app.models.jobs import JobCreate
 
@@ -58,8 +61,10 @@ class TraceLoad:
 
 OUTCOMES = {"succeeded": JobStatus.SUCCEEDED, "failed": JobStatus.FAILED, "cancelled": JobStatus.CANCELLED}
 POLICIES = ("team_round_robin", "global_fifo")
-_COMPARED_METRICS = ("total_cost", "idle_cost", "total_gpu_hours", "gpu_utilization", "nodes_launched", "node_launch_failures")
-_COMPARED_WAITS = ("average_wait_minutes", "p50_wait_minutes", "p90_wait_minutes", "p95_wait_minutes", "max_wait_minutes")
+_COMPARED_METRICS = ("total_cost", "idle_cost", "total_gpu_hours", "gpu_utilization", "nodes_launched", "node_launch_failures",
+                     "jobs_sharing_a_node_with_another_team")
+_COMPARED_WAITS = ("average_wait_minutes", "p50_wait_minutes", "p90_wait_minutes", "p95_wait_minutes", "max_wait_minutes",
+                   "started_within_10_minutes")
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +160,23 @@ def summarize_waits(waits: list[float]) -> dict:
         "p90_wait_minutes": rounded(nearest_rank_percentile(waits, 90)),
         "p95_wait_minutes": rounded(nearest_rank_percentile(waits, 95)),
         "max_wait_minutes": rounded(max(waits, default=None)),
+        "started_within_10_minutes": round(sum(1 for wait in waits if wait <= 10) / len(waits), 4) if waits else None,
     }
+
+
+def count_jobs_sharing_a_node_with_another_team(allocations: list[Allocation], now: datetime) -> int:
+    """Jobs whose run overlapped, on the same node, with a job of a different team."""
+    by_node: dict[int, list[Allocation]] = defaultdict(list)
+    for allocation in allocations:
+        by_node[allocation.node_id].append(allocation)
+    shared = set()
+    for node_allocations in by_node.values():
+        for first in node_allocations:
+            for second in node_allocations:
+                if (first.team != second.team and first.started_at < (second.ended_at or now)
+                        and second.started_at < (first.ended_at or now)):
+                    shared.add(first.job_id)
+    return len(shared)
 
 
 def collect_replay_metrics(broker: Broker) -> dict:
@@ -178,6 +199,8 @@ def collect_replay_metrics(broker: Broker) -> dict:
         "job_outcomes": dict(sorted(outcomes.items())),
         "jobs_interrupted_by_reclamation": sum(1 for j in jobs if (j.failure_reason or "").startswith("interrupted")),
         "jobs_never_started": sum(1 for j in jobs if j.started_at is None),
+        "jobs_sharing_a_node_with_another_team": count_jobs_sharing_a_node_with_another_team(
+            list(broker.session.scalars(select(Allocation))), broker.clock.now()),
         "waits": summarize_waits([w for waits in waits_by_team.values() for w in waits]),
         "total_cost": costs["total_cost"],
         "idle_cost": costs["unallocated_idle_cost"],
