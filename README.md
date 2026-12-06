@@ -41,7 +41,24 @@ Everything runs locally. There are no cloud calls, no API keys and no `sleep`.
 
 ## Quick start
 
-Requires Python 3.10 or later. Developed and tested on 3.14.
+### With Docker (nothing else to install)
+
+```bash
+docker compose up --build            # API and Swagger UI at http://localhost:8000/docs
+```
+The database is kept in the `broker-state` volume, so stopping and starting again keeps jobs, nodes and the simulated clock. `docker compose down -v` deletes it and starts fresh.
+
+```bash
+docker build -t gpu-job-broker .
+docker run --rm gpu-job-broker pytest -q                                              # run the tests
+docker run --rm -v "$PWD/reports-docker:/app/reports" gpu-job-broker python scripts/run_replay.py         # regenerate reports
+docker run --rm -v "$PWD/reports-docker:/app/reports" gpu-job-broker python scripts/run_retrieval_eval.py
+```
+The image leaves out the optional embeddings, so retrieval uses char n-gram TF-IDF (P@3 0.926, P@5 0.878; see below). In a report regenerated there, the strategies that need embeddings show `"skipped"`, which is why the commands write to `reports-docker/` instead of over the committed `reports/`.
+
+### With a local Python
+
+Requires Python 3.10 or later. Tested from a clean clone on 3.10 and 3.14: install takes under a minute, and the tests run in about 2 seconds.
 
 ```bash
 python3 -m venv .venv

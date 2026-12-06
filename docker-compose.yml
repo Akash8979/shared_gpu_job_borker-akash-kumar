@@ -1,0 +1,12 @@
+# docker compose up --build   ->   API and Swagger UI at http://localhost:8000/docs
+# The database is kept in the broker-state volume, so jobs, nodes and the clock survive a restart.
+services:
+  broker:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - broker-state:/app/state
+
+volumes:
+  broker-state:
