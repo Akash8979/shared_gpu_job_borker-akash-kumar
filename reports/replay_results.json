@@ -183,7 +183,7 @@
       },
       "policy": "team_round_robin",
       "events_processed": 1281,
-      "wall_clock_seconds": 3.95
+      "wall_clock_seconds": 4.1
     },
     "global_fifo": {
       "jobs_submitted": 479,
@@ -278,7 +278,7 @@
       },
       "policy": "global_fifo",
       "events_processed": 1290,
-      "wall_clock_seconds": 4.05
+      "wall_clock_seconds": 4.2
     }
   },
   "comparison_table": [

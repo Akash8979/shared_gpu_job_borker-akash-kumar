@@ -81,11 +81,15 @@ def parse_trace_timestamp(raw: str) -> datetime:
 
 def parse_trace_row(line: int, record: dict[str, str]) -> TraceRow:
     submitted_at = parse_trace_timestamp(record["submitted_at"])
+    # The replay plays the client, so it supplies the key: a hash of the whole row, so an exact
+    # duplicate row is a retry of the same job.
+    raw_identity = "|".join(record[column].strip() for column in sorted(record))
     validated = JobCreate(
         team=record["team"].strip(),
         gpus=int(record["gpus"]),
         estimated_minutes=float(record["estimated_minutes"]),
         priority=record["priority"].strip(),
+        idempotency_key="trace-" + hashlib.sha1(raw_identity.encode()).hexdigest()[:16],
     )
     actual_minutes = float(record["actual_minutes"])
     if actual_minutes <= 0:
@@ -93,7 +97,6 @@ def parse_trace_row(line: int, record: dict[str, str]) -> TraceRow:
     outcome = record["outcome"].strip()
     if outcome not in OUTCOMES:
         raise ValueError(f"unknown outcome {outcome!r}")
-    raw_identity = "|".join(record[column].strip() for column in sorted(record))
     return TraceRow(
         line=line,
         submitted_at=submitted_at,
@@ -103,7 +106,7 @@ def parse_trace_row(line: int, record: dict[str, str]) -> TraceRow:
         actual_minutes=actual_minutes,
         priority=validated.priority.value,
         outcome=outcome,
-        idempotency_key="trace-" + hashlib.sha1(raw_identity.encode()).hexdigest()[:16],
+        idempotency_key=validated.idempotency_key,
     )
 
 

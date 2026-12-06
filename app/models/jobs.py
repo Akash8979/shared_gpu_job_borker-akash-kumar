@@ -15,7 +15,9 @@ class JobCreate(BaseModel):
     gpus: Literal[1, 2, 4, 8]
     estimated_minutes: float = Field(gt=0)
     priority: Priority = Priority.NORMAL
-    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+    # Required: the client makes one key per job and resends it on retry. Only the client can tell a
+    # retry from a second job that looks the same.
+    idempotency_key: str = Field(min_length=1, max_length=128)
 
 
 class CancelRequest(BaseModel):

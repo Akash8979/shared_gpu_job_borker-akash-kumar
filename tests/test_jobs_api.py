@@ -23,8 +23,9 @@ def test_invalid_submission_is_rejected(client, field, value):
     assert response.status_code == 422
 
 
-def test_team_is_mandatory(client):
-    body = {k: v for k, v in VALID.items() if k != "team"}
+@pytest.mark.parametrize("field", ["team", "idempotency_key"])
+def test_required_fields(client, field):
+    body = {k: v for k, v in VALID.items() if k != field}
     assert client.post("/jobs", json=body).status_code == 422
 
 

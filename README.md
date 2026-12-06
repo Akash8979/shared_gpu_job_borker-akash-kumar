@@ -496,7 +496,7 @@ The exercise asks for submit, get, cancel, list queue and nodes, and a cost repo
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/jobs` | Submit a job: 201 if new, 200 with the original job if the idempotency key repeats, 422 if invalid |
+| POST | `/jobs` | Submit a job. `idempotency_key` is required: the client makes one key per job and resends it on retry. 201 if new, 200 with the original job if the key repeats, 422 if invalid or the key is missing |
 | GET | `/jobs/{id}` | Get one job (404 if unknown) |
 | POST | `/jobs/{id}/cancel` | Cancel a queued or running job. Idempotent for cancelled jobs; 409 for SUCCEEDED or FAILED |
 | GET | `/queue` | Queued jobs **in the order the scheduler will consider them** |
@@ -523,7 +523,7 @@ curl -s -X POST localhost:8000/retrieval/search -H 'Content-Type: application/js
 
 | File | Covers |
 |---|---|
-| `test_jobs_api.py` | Valid submission; invalid GPU count, priority, duration and team; duplicate idempotency key; 404/409/422; the queue, nodes, costs and simulation endpoints |
+| `test_jobs_api.py` | Valid submission; invalid GPU count, priority, duration and team; missing team or idempotency key; duplicate idempotency key; 404/409/422; the queue, nodes, costs and simulation endpoints |
 | `test_scheduler.py` | Launch and wait while provisioning; cheapest node type; placement on existing nodes and sharing; Best Fit; one provisioning node for several waiting jobs; no over-allocation under load; node limit; CapacityUnavailable backoff and recovery; failed launch keeps the job queued and retries; interruptible placement and reclamation |
 | `test_lifecycle.py` | Completion; simulated failed and cancelled outcomes; cancelling queued and running jobs (GPUs released, idle timer started); repeated cancel; invalid transitions |
 | `test_idle_reaper.py` | Idle termination; active-node and provisioning-node protection; minimum billing delays termination; no double termination |
