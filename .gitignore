@@ -5,3 +5,5 @@ __pycache__/
 *.db
 *.db-journal
 .env
+.vscode/
+.DS_Store
