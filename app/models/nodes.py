@@ -1,4 +1,4 @@
-"""GET /nodes and GET /nodes/{id} shapes."""
+"""GET /nodes shapes."""
 
 from __future__ import annotations
 

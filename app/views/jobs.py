@@ -1,4 +1,4 @@
-"""POST/GET /jobs, GET /jobs/{id}, POST /jobs/{id}/cancel and GET /queue (app/services/jobs.py does the work)."""
+"""POST /jobs, GET /jobs/{id}, POST /jobs/{id}/cancel and GET /queue (app/services/jobs.py does the work)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from fastapi import Depends, HTTPException, Response, status
 
 from app.broker.broker import Broker
 from app.broker.lifecycle import InvalidTransition
-from app.broker.tables import JobStatus
 from app.models.jobs import CancelRequest, JobCreate, JobOut, QueueOut
 from app.services import jobs as jobs_service
 from app.views.dependencies import broker_for_request
@@ -18,11 +17,6 @@ def submit_job(payload: JobCreate, response: Response, broker: Broker = Depends(
     if not created:
         response.status_code = status.HTTP_200_OK
     return job
-
-
-def list_jobs(status: JobStatus | None = None, team: str | None = None, limit: int = 500,
-              broker: Broker = Depends(broker_for_request)) -> list[JobOut]:
-    return jobs_service.list_jobs(broker, status, team, limit)
 
 
 def get_job(job_id: int, broker: Broker = Depends(broker_for_request)) -> JobOut:

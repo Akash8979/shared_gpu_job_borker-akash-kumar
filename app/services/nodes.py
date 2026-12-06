@@ -1,15 +1,10 @@
-"""Node queries, with each node's allocated and free GPUs."""
+"""The node list, with each node's allocated and free GPUs."""
 
 from __future__ import annotations
 
 from app.broker.broker import Broker
 from app.broker.tables import Node
 from app.models.nodes import NodeOut
-
-
-class NodeNotFound(Exception):
-    def __init__(self, node_id: int) -> None:
-        super().__init__(f"Node {node_id} not found")
 
 
 def build_node_out(node: Node, allocated: dict[int, int]) -> NodeOut:
@@ -26,10 +21,3 @@ def build_node_out(node: Node, allocated: dict[int, int]) -> NodeOut:
 def list_nodes(broker: Broker) -> list[NodeOut]:
     allocated = broker.repo.sum_allocated_gpus_by_node()
     return [build_node_out(node, allocated) for node in broker.repo.list_nodes()]
-
-
-def get_node(broker: Broker, node_id: int) -> NodeOut:
-    node = broker.repo.get_node(node_id)
-    if node is None:
-        raise NodeNotFound(node_id)
-    return build_node_out(node, broker.repo.sum_allocated_gpus_by_node())

@@ -1,10 +1,8 @@
-"""POST /retrieval/search and POST /retrieval/answer shapes."""
+"""POST /retrieval/search shapes."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel, Field, model_validator
-
-from app.retrieval.generator import AnswerStatus
 
 
 class SearchRequest(BaseModel):
@@ -35,21 +33,3 @@ class SearchResponse(BaseModel):
     weights: dict[str, float]
     low_confidence: bool = Field(description="True when even the best match is weak: likely no similar past failure")
     results: list[SearchHit]
-
-
-class ResolutionOption(BaseModel):
-    resolution: str
-    support: float
-    share: float
-    source_ids: list[str]
-
-
-class AnswerResponse(BaseModel):
-    status: AnswerStatus = Field(description="answered | no_confident_match | no_resolution_recorded")
-    answer: str = Field(description="Composed only from the retrieved records, with cited failure IDs")
-    recommended_resolution: str | None
-    confidence: float = Field(description="Share of the similarity support behind the recommended resolution")
-    ambiguous: bool
-    candidates: list[ResolutionOption]
-    unresolved_source_ids: list[str]
-    sources: list[SearchHit]

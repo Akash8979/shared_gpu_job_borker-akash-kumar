@@ -1,9 +1,8 @@
-"""POST /simulation/advance, GET /simulation/status and POST /simulation/replay shapes."""
+"""POST /simulation/advance shapes."""
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -34,8 +33,3 @@ class SimulationStatus(BaseModel):
 class AdvanceResponse(BaseModel):
     events_processed: int
     status: SimulationStatus
-
-
-class ReplayRequest(BaseModel):
-    policies: list[Literal["team_round_robin", "global_fifo"]] = Field(
-        default=["team_round_robin", "global_fifo"], min_length=1)

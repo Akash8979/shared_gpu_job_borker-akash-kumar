@@ -9,7 +9,7 @@ A centralized GPU job scheduler for Northwind Labs.
 
 Two further features run on the same code:
 - **Trace replay** runs a synthetic week through the real broker, using simulated time, in about 4 seconds per policy.
-- **RAG over past failures**: hybrid retrieval finds similar failures, and a grounded generator (no LLM) turns them into a cited, recommended resolution.
+- **Retrieval over past failures**: `POST /retrieval/search` takes a failed job's log or a free-text question and returns the most similar past failures with their resolutions. An offline grounded generator (no LLM) is evaluated in the report but not exposed as an endpoint.
 
 Everything runs locally. There are no cloud calls, no API keys and no `sleep`.
 
@@ -334,7 +334,7 @@ Tested in [tests/test_restart.py](tests/test_restart.py), which disposes the eng
    - semantic embeddings (`all-MiniLM-L6-v2`);
    - **hybrid**: a weighted sum of the raw cosines. Scores are not min-max normalized per query, so they stay comparable across queries.
    - Results are unique by ID and ordered by score, with ID as tie-breaker.
-4. **Grounded generation** ([generator.py](app/retrieval/generator.py)) is the "G" in RAG, done without an LLM:
+4. **Grounded generation** ([generator.py](app/retrieval/generator.py)) is the "G" in RAG, done without an LLM. It runs only in the offline evaluation (`scripts/run_retrieval_eval.py`). The exercise asks for similar failures and their resolutions, which `/retrieval/search` already returns, so there is no answer endpoint:
    - Retrieve the top-k matches. If even the best is below 0.2, answer `no_confident_match` and abstain.
    - Only matches at or above 0.2 count as evidence. Group them by recorded resolution. A resolution's support is the sum of its members' similarity scores, so a fix shared by several close matches beats one held by a single record.
    - Recommend the best-supported resolution and cite its failure IDs. `confidence` is its share of the total support. Other resolutions are listed as alternatives.
@@ -391,7 +391,7 @@ Precision is averaged over the 18 queries that have expected IDs.
 
 ## Trace replay results
 
-The commands are `POST /simulation/replay` or `scripts/run_replay.py`.
+The command is `scripts/run_replay.py`.
 - Each policy runs on its **own in-memory DB** with the same trace, seed (42) and provider settings.
 - The live broker DB is never touched.
 - About 4 seconds of wall-clock time per policy-week (about 1,280 events).
@@ -458,22 +458,18 @@ The default is a middle setting: it cuts P95 wait by 34% for 3.4% more cost. If 
 
 Interactive docs are at `/docs` (Swagger) and `/redoc`. Times are simulated, naive UTC.
 
+The exercise asks for submit, get, cancel, list queue and nodes, and a cost report. Those six endpoints are below, plus the retrieval endpoint from the role track and one to move simulated time. Trace replay and retrieval evaluation are batch jobs, so they are scripts, not endpoints.
+
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/jobs` | Submit a job: 201 if new, 200 with the original job if the idempotency key repeats, 422 if invalid |
-| GET | `/jobs?status=&team=&limit=` | List jobs |
 | GET | `/jobs/{id}` | Get one job (404 if unknown) |
 | POST | `/jobs/{id}/cancel` | Cancel a queued or running job. Idempotent for cancelled jobs; 409 for SUCCEEDED or FAILED |
 | GET | `/queue` | Queued jobs **in the order the scheduler will consider them** |
-| GET | `/nodes`, `/nodes/{id}` | Nodes, including allocated and free GPUs |
+| GET | `/nodes` | Nodes, including allocated and free GPUs |
 | GET | `/costs?start=&end=` | Cost and GPU-hours report for a window |
-| POST | `/simulation/advance` | `{"minutes": 30}` or `{"seconds": 90}`: process events up to then |
-| GET | `/simulation/status` | Clock, queue and running counts, alive nodes, pending events, backoff |
-| POST | `/simulation/replay` | `{"policies": ["team_round_robin", "global_fifo"]}`: replay the trace on isolated DBs |
+| POST | `/simulation/advance` | `{"minutes": 30}` or `{"seconds": 90}`: process events up to then. Returns the clock, queue and running counts, alive nodes, pending events and launch backoff |
 | POST | `/retrieval/search` | `{"query": "...", "top_k": 5}` or `{"log": "...", "top_k": 5}` (exactly one; top_k 1–20) |
-| POST | `/retrieval/answer` | Same body as search. Returns a grounded answer: `status`, `answer` text with cited IDs, `recommended_resolution`, `confidence`, `ambiguous`, `candidates`, `unresolved_source_ids`, `sources` |
-| GET | `/retrieval/evaluate` | Full evaluation report, including answer accuracy (computed once, then cached) |
-| GET | `/health` | Liveness |
 
 ```bash
 curl -s -X POST localhost:8000/jobs -H 'Content-Type: application/json' \
@@ -483,19 +479,17 @@ curl -s localhost:8000/jobs/1
 curl -s 'localhost:8000/costs?start=2025-03-03T00:00:00&end=2025-03-03T06:00:00'
 curl -s -X POST localhost:8000/retrieval/search -H 'Content-Type: application/json' \
   -d '{"log":"RuntimeError: CUDA out of memory","top_k":5}'
-curl -s -X POST localhost:8000/retrieval/answer -H 'Content-Type: application/json' \
-  -d '{"query":"multi-GPU run hangs then times out in all-reduce"}'
 ```
 
 ---
 
 ## Testing
 
-`.venv/bin/pytest -q` → **141 tests, all passing, in about 1.5 seconds**: 70 behaviour tests plus one unused-import check per source file. The tests are offline and need no embedding model.
+`.venv/bin/pytest -q` → **138 tests, all passing, in about 1.5 seconds**: 69 behaviour tests plus one unused-import check per source file. The tests are offline and need no embedding model.
 
 | File | Covers |
 |---|---|
-| `test_jobs_api.py` | Valid submission; invalid GPU count, priority, duration and team; duplicate idempotency key; 404/409/422; all broker endpoints |
+| `test_jobs_api.py` | Valid submission; invalid GPU count, priority, duration and team; duplicate idempotency key; 404/409/422; the queue, nodes, costs and simulation endpoints |
 | `test_scheduler.py` | Launch and wait while provisioning; cheapest node type; placement on existing nodes and sharing; Best Fit; one provisioning node for several waiting jobs; no over-allocation under load; node limit; CapacityUnavailable backoff and recovery; failed launch keeps the job queued and retries; interruptible placement and reclamation |
 | `test_lifecycle.py` | Completion; simulated failed and cancelled outcomes; cancelling queued and running jobs (GPUs released, idle timer started); repeated cancel; invalid transitions |
 | `test_idle_reaper.py` | Idle termination; active-node and provisioning-node protection; minimum billing delays termination; no double termination |
@@ -503,7 +497,7 @@ curl -s -X POST localhost:8000/retrieval/answer -H 'Content-Type: application/js
 | `test_restart.py` | Clock, nodes, allocations, events and idempotency survive a restart; no duplicate launches, including a restart while a node is provisioning |
 | `test_fairness.py` | Priority order; team round-robin; FIFO within a team; aging; global FIFO |
 | `test_retrieval.py` | JSONL validation; missing-resolution handling; preprocessing keeps technical tokens; redaction; top-k ranking; Precision@3 and @5; empty relevant set; search API validation; low-confidence flag |
-| `test_generation.py` | Recommendation with citations; never outside the sources; unresolved matches reported, not invented; off-topic abstention; ambiguity flag; answer evaluation; `/retrieval/answer` |
+| `test_generation.py` | Recommendation with citations; never outside the sources; unresolved matches reported, not invented; off-topic abstention; ambiguity flag; answer evaluation |
 | `test_replay.py` | Time zone normalization, sorting, rejection and duplicate detection; failed and cancelled rows; wait and GPU-hour maths; identical output for the same seed; nearest-rank percentile |
 
 ---

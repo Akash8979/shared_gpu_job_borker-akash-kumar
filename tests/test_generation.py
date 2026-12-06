@@ -1,9 +1,7 @@
 """Grounded answer generation: answers come only from retrieved records, with citations."""
 import pytest
-from fastapi.testclient import TestClient
 
 from app import settings
-from app.main import create_app
 from app.retrieval.evaluator import evaluate_grounded_answers
 from app.retrieval.generator import AnswerStatus, build_grounded_answer
 from app.retrieval.ingestion import FailureRecord, RetrievalQuery, load_failure_records
@@ -85,17 +83,3 @@ def test_answer_evaluation_scores_resolution_and_abstention():
     assert report["resolution_accuracy_in_domain"] == 1.0
     assert report["abstention_accuracy_off_topic"] == 1.0
     assert report["incorrect"] == []
-
-
-def test_answer_endpoint(configure):
-    configure(RETRIEVAL_SEMANTIC_WEIGHT=0.0, RETRIEVAL_CHAR_WEIGHT=0.5, RETRIEVAL_WORD_WEIGHT=0.5)
-    with TestClient(create_app()) as client:
-        body = client.post("/retrieval/answer", json={"log": "Container exited with code 137 (OOMKilled)"}).json()
-        assert body["status"] == "answered"
-        assert body["recommended_resolution"] == OOM_FIX
-        assert body["sources"] and body["candidates"][0]["source_ids"]
-        unresolved = [s for s in body["sources"] if s["id"] in body["unresolved_source_ids"]]
-        assert all(s["resolution"] is None for s in unresolved)
-        off_topic = client.post("/retrieval/answer", json={"query": "how do I add a teammate to my group"}).json()
-        assert off_topic["status"] == "no_confident_match"
-        assert client.post("/retrieval/answer", json={"query": "a", "log": "b"}).status_code == 422

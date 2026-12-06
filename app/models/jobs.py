@@ -1,4 +1,4 @@
-"""POST/GET /jobs, POST /jobs/{id}/cancel and GET /queue shapes."""
+"""POST /jobs, GET /jobs/{id}, POST /jobs/{id}/cancel and GET /queue shapes."""
 
 from __future__ import annotations
 

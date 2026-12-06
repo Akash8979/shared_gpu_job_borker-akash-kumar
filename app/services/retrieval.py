@@ -1,16 +1,11 @@
-"""Search past failures, answer from them, and evaluate both (app/retrieval does the work)."""
+"""Search past failures (app/retrieval does the work)."""
 
 from __future__ import annotations
 
 from app import settings
-from app.models.retrieval import AnswerResponse, ResolutionOption, SearchHit, SearchRequest, SearchResponse
-from app.retrieval.evaluator import build_evaluation_report
-from app.retrieval.generator import build_grounded_answer
+from app.models.retrieval import SearchHit, SearchRequest, SearchResponse
 from app.retrieval.ingestion import load_failure_records
 from app.retrieval.retriever import FailureRetriever, SearchResult, configured_retrieval_weights
-
-# build_evaluation_report is re-exported: GET /retrieval/evaluate needs nothing around it.
-__all__ = ["answer_from_failures", "build_evaluation_report", "build_failure_retriever", "search_failures"]
 
 _NO_RESOLUTION_NOTE = "No resolution was recorded for this failure."
 
@@ -31,18 +26,4 @@ def search_failures(retriever: FailureRetriever, payload: SearchRequest) -> Sear
         weights=retriever.weights,
         low_confidence=results[0].score < settings.RETRIEVAL_LOW_CONFIDENCE_SCORE,
         results=[build_search_hit(result) for result in results],
-    )
-
-
-def answer_from_failures(retriever: FailureRetriever, payload: SearchRequest) -> AnswerResponse:
-    answer = build_grounded_answer(retriever, payload.query or payload.log, min(payload.top_k, settings.RETRIEVAL_MAX_TOP_K))
-    return AnswerResponse(
-        status=answer.status,
-        answer=answer.answer,
-        recommended_resolution=answer.recommended_resolution,
-        confidence=answer.confidence,
-        ambiguous=answer.ambiguous,
-        candidates=[ResolutionOption(**vars(candidate)) for candidate in answer.candidates],
-        unresolved_source_ids=answer.unresolved_source_ids,
-        sources=[build_search_hit(source) for source in answer.sources],
     )

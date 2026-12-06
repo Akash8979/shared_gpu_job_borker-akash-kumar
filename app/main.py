@@ -20,7 +20,7 @@ from fastapi import FastAPI
 
 from app import settings
 from app.database import create_database_engine, create_session_factory
-from app.routes import costs, health, jobs, nodes, retrieval, simulation
+from app.routes import costs, jobs, nodes, retrieval, simulation
 
 
 def create_app() -> FastAPI:
@@ -35,7 +35,6 @@ def create_app() -> FastAPI:
     app.state.write_lock = threading.Lock()
     # Built on first use from the data files, then read-only.
     app.state.retriever = None
-    app.state.retrieval_evaluation = None
-    for module in (jobs, nodes, costs, simulation, retrieval, health):
+    for module in (jobs, nodes, costs, simulation, retrieval):
         app.include_router(module.router)
     return app

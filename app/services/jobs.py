@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from app.broker.broker import Broker, JobNotFound, JobRequest
-from app.broker.tables import JobStatus
 from app.models.jobs import CancelRequest, JobCreate, JobOut, QueueOut
 
-__all__ = ["JobNotFound", "cancel_job", "get_job", "list_jobs", "list_queue", "submit_job"]
+__all__ = ["JobNotFound", "cancel_job", "get_job", "list_queue", "submit_job"]
 
 
 def submit_job(broker: Broker, payload: JobCreate) -> tuple[JobOut, bool]:
@@ -27,10 +26,6 @@ def cancel_job(broker: Broker, job_id: int, payload: CancelRequest | None) -> Jo
 
 def get_job(broker: Broker, job_id: int) -> JobOut:
     return JobOut.model_validate(broker.get_job(job_id))
-
-
-def list_jobs(broker: Broker, status: JobStatus | None, team: str | None, limit: int) -> list[JobOut]:
-    return [JobOut.model_validate(job) for job in broker.repo.list_jobs(status, team, limit)]
 
 
 def list_queue(broker: Broker) -> QueueOut:
