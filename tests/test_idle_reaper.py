@@ -46,7 +46,7 @@ def test_node_is_not_terminated_twice(broker):
     broker.advance(minutes=60)
     node = broker.repo.list_nodes()[0]
     terminated_at = node.terminated_at
-    broker.reaper.reap_idle_nodes()
-    broker.terminate_node(node, "IDLE_TERMINATION")
+    broker.nodes.reap_idle_nodes()
+    broker.nodes.terminate_node(node, "IDLE_TERMINATION")
     assert node.terminated_at == terminated_at
     assert broker.session.query(CostEvent).count() == 1

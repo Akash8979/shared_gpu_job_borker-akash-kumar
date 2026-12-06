@@ -1,9 +1,9 @@
 """broker: schedules GPU jobs onto simulated cloud nodes, for one database session.
 
-    submit / cancel -> reconcile (scheduling pass, then idle reaper)
+    submit / cancel -> reconcile (scheduling pass, then idle reaping)
     advance time    -> event engine -> handle each event -> reconcile -> commit
 
-The composition root: wires the clock, provider, lifecycle, scheduler, reaper and cost accounting
+The composition root: wires the clock, provider, lifecycle, nodes, scheduler and cost accounting
 together, and translates provider and broker events into job and node state changes. The services
 layer and trace replay only ever talk to this.
 
@@ -13,7 +13,6 @@ from app.settings at call time.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -25,14 +24,12 @@ from app.broker.clock import SimulatedClock
 from app.broker.costs import CostAccountingService
 from app.broker.events import IDLE_CHECK, JOB_FINISH, JOB_SUBMIT, RETRY_LAUNCH, EventEngine
 from app.broker.fairness import build_queue_policy
-from app.broker.idle_reaper import IdleReaper
 from app.broker.lifecycle import JobLifecycle
+from app.broker.nodes import NodeManager
 from app.broker.provider import FakeCloudProvider, ProviderEvent
 from app.broker.repository import Repository
 from app.broker.scheduler import Scheduler
-from app.broker.tables import IdempotencyRecord, Job, JobStatus, Node, NodeState, Priority, SimEvent
-
-logger = logging.getLogger(__name__)
+from app.broker.tables import IdempotencyRecord, Job, JobStatus, Priority, SimEvent
 
 
 @dataclass(frozen=True)
@@ -61,11 +58,11 @@ class Broker:
         self.provider = FakeCloudProvider(session, self.clock)
         self.lifecycle = JobLifecycle(session, self.clock)
         self.costs = CostAccountingService(session, self.clock)
+        self.nodes = NodeManager(session, self.clock, self.provider, self.costs)
         self.scheduler = Scheduler(
-            session, self.clock, self.provider, self.lifecycle,
+            session, self.clock, self.nodes, self.lifecycle,
             build_queue_policy(self.policy_name, settings.PRIORITY_AGING_MINUTES),
         )
-        self.reaper = IdleReaper(session, self.clock, self.terminate_node)
         self.engine = EventEngine(
             session, self.clock, self.provider, self.handle_provider_event, self.handle_broker_event,
             self.schedule_and_reap,
@@ -123,16 +120,8 @@ class Broker:
     def schedule_and_reap(self) -> None:
         """After every state change: place queued work, then reap idle nodes."""
         self.scheduler.run_scheduling_pass()
-        self.reaper.reap_idle_nodes()
+        self.nodes.reap_idle_nodes()
         self.session.flush()
-
-    def terminate_node(self, node: Node, event_type: str) -> None:
-        if node.state in (NodeState.TERMINATED, NodeState.FAILED):
-            return
-        provider_node = self.provider.terminate_node(node.provider_id)
-        node.state = NodeState.TERMINATED
-        node.terminated_at = provider_node.terminated_at
-        self.costs.record_cost_event(node, event_type)
 
     # -------------------------------------------------------- event handlers
 
@@ -142,23 +131,12 @@ class Broker:
             self.clock.state.launch_attempts = 0
             return
         node = self.repo.get_node_by_provider_id(event.provider_id)
-        if event.kind == "NODE_READY":
-            node.state, node.ready_at = NodeState.READY, event.at
-        elif event.kind == "LAUNCH_FAILED":
-            # Queued jobs stay QUEUED; the next scheduling pass launches a replacement.
-            node.state, node.launch_failure_time = NodeState.FAILED, event.at
-            self.costs.record_cost_event(node, "LAUNCH_FAILED")
-            logger.info("Launch of %s failed at %s", node.provider_id, event.at)
-        elif event.kind == "RECLAIM_NOTICE":
-            # TERMINATING: still billed, but no new work is placed here.
-            node.state = NodeState.TERMINATING
-        elif event.kind == "NODE_RECLAIMED":
+        if event.kind == "NODE_RECLAIMED":
+            # The jobs on a reclaimed node fail first, so the node's cost event sees their allocations closed.
             for allocation in self.repo.list_open_allocations(node.id):
                 job = self.repo.get_job(allocation.job_id)
                 self.lifecycle.finish_job(job, JobStatus.FAILED, "interrupted: interruptible node reclaimed by provider")
-            node.state, node.terminated_at = NodeState.TERMINATED, event.at
-            self.costs.record_cost_event(node, "RECLAIMED")
-            logger.info("Interruptible node %s reclaimed at %s", node.provider_id, event.at)
+        self.nodes.apply_provider_event(node, event)
 
     def handle_broker_event(self, event: SimEvent) -> None:
         if event.event_type == JOB_FINISH:

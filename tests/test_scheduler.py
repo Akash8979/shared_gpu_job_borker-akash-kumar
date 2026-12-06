@@ -1,5 +1,5 @@
 from app.broker.tables import Job, JobStatus, Node, NodeState, Priority
-from app.broker.scheduler import NodeCapacity
+from app.broker.nodes import NodeCapacity
 from tests.conftest import job, open_broker
 
 
@@ -43,10 +43,10 @@ def test_best_fit_picks_smallest_sufficient_node(broker):
     node_a, node_b, node_c = (Node(id=i, is_interruptible=False, gpu_capacity=8) for i in (1, 2, 3))
     candidates = [NodeCapacity(node_c, 8), NodeCapacity(node_b, 4), NodeCapacity(node_a, 2)]
     two_gpu_job = Job(requested_gpus=2, priority=Priority.NORMAL)
-    assert broker.scheduler.select_best_fit_node(candidates, two_gpu_job).node.id == 1
+    assert broker.nodes.select_best_fit_node(candidates, two_gpu_job).node.id == 1
     eight_gpu_job = Job(requested_gpus=8, priority=Priority.NORMAL)
-    assert broker.scheduler.select_best_fit_node(candidates, eight_gpu_job).node.id == 3
-    assert broker.scheduler.select_best_fit_node(candidates[1:], eight_gpu_job) is None
+    assert broker.nodes.select_best_fit_node(candidates, eight_gpu_job).node.id == 3
+    assert broker.nodes.select_best_fit_node(candidates[1:], eight_gpu_job) is None
 
 
 def test_waiting_jobs_share_one_provisioning_node_instead_of_launching_more(broker):

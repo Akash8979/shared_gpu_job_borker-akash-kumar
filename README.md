@@ -98,10 +98,11 @@ Broker  (broker/broker.py) ─ composition root for one DB session; translates e
   ├── SimulatedClock        broker/clock.py        time stored in sim_state
   ├── EventEngine           broker/events.py       merges provider + broker events chronologically
   ├── FakeCloudProvider     broker/provider.py     own tables; launch/terminate/process_events
-  ├── Scheduler             broker/scheduler.py    placement, launching, retry/backoff
+  ├── Scheduler             broker/scheduler.py    the pass: place queued jobs, launch for the rest, retry/backoff
   │     └── QueuePolicy     broker/fairness.py     order of consideration (round-robin / FIFO)
+  ├── NodeManager           broker/nodes.py        all node logic: free capacity, Best Fit, node type,
+  │                                                launch, provider events, terminate, idle reaping
   ├── JobLifecycle          broker/lifecycle.py    the only place job status changes
-  ├── IdleReaper            broker/idle_reaper.py
   └── CostAccountingService broker/costs.py
         │
         ▼
@@ -226,7 +227,7 @@ Node states: `PROVISIONING → READY → (TERMINATING) → TERMINATED`, or `PROV
 
 ## Scheduling
 
-[broker/scheduler.py](app/broker/scheduler.py). Each pass does:
+[broker/scheduler.py](app/broker/scheduler.py) runs the pass; the node decisions it asks for (free capacity, Best Fit, node type, launch) are in [broker/nodes.py](app/broker/nodes.py). Each pass does:
 
 1. **Job selection.** The fairness policy orders the queued jobs (see below).
 2. **Node selection, Best Fit.** The READY node with the *smallest* free GPU count that still fits the job. Free GPUs = capacity − open allocations, recomputed from the DB on every pass, so a node can never be over-allocated.
@@ -265,7 +266,7 @@ A failed launch never fails a job. The node is marked FAILED with `launch_failur
 
 ## Idle reaper
 
-[broker/idle_reaper.py](app/broker/idle_reaper.py). A READY node with no open allocations gets `idle_since` set. It is terminated at
+`reap_idle_nodes` in [broker/nodes.py](app/broker/nodes.py). A READY node with no open allocations gets `idle_since` set. It is terminated at
 `max(idle_since + idle_timeout (10 min), launched_at + minimum billing (10 min))`.
 - The minimum is billed anyway, so terminating earlier saves nothing and throws away paid-for capacity.
 - PROVISIONING nodes, nodes with running jobs, and nodes that are already TERMINATING, TERMINATED or FAILED are never touched. Termination is idempotent.
