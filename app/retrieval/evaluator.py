@@ -172,14 +172,16 @@ def build_evaluation_report() -> dict:
     queries_load = load_retrieval_queries(settings.RETRIEVAL_QUERIES_PATH)
     records, queries = records_load.records, queries_load.records
     configured = configured_retrieval_weights()
+    # Checked once, before any strategy is built: without the optional embedding model, a
+    # semantic-only retriever cannot be built at all.
+    semantic_available = FailureRetriever(records, {"semantic": 1.0, "char": 1.0}).semantic_available
 
     strategies = {}
     for name, weights in {**_COMPARED_STRATEGIES, "hybrid_configured": configured}.items():
-        retriever = FailureRetriever(records, weights)
-        if weights.get("semantic", 0) > 0 and not retriever.semantic_available:
+        if weights.get("semantic", 0) > 0 and not semantic_available:
             strategies[name] = {"skipped": "semantic model unavailable"}
             continue
-        strategies[name] = evaluate_retrieval(retriever, queries)
+        strategies[name] = evaluate_retrieval(FailureRetriever(records, weights), queries)
     evaluated = {name: result for name, result in strategies.items() if "skipped" not in result}
     best = max(evaluated, key=lambda name: (evaluated[name]["precision_at_5"], evaluated[name]["precision_at_3"]))
 
